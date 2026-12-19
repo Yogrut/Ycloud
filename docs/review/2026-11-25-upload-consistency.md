@@ -57,6 +57,20 @@ concurrent_put_keeps_one_whole_body...             200 runs, failures=0
 
 未出现"输的一方返回 409 而不是 412"的偶发情况。
 
+## 待第 3–6 组核实：mutation_gate 的持锁时间
+
+`mutation_gate` 是**每个存储实例一把**（`storage.rs:69`），不是每个路径一把；
+同一个存储上所有写入的发布阶段都要排队。持锁区间
+（`atomic_write/publication.rs:71` 起，`storage_transaction/transfer.rs:96-156`）
+
+- 搬旧文件到备份（rename）、放新文件（rename）、落 receipt、`settle_publication`（多处 fsync）、
+  以及 `cleanup_replacement_backup`（删除旧备份）都在锁内；
+- 覆盖大文件时，删除旧备份的耗时可能与文件大小成正比（取决于文件系统），会拖住
+  同一存储上其他写入的发布；上传上限配置到 100GB。
+- 待核实：清理是否真的在锁内（现在代码看是在 `publish_replacement` 返回之前）；
+  持锁期间是否有 fsync；是否有在异步运行时线程上的阻塞调用（而不是 spawn_blocking）。
+  有证据后再决定是否把"锁内只做重命名和回执，清理放到锁外"。
+
 ## 第 2 组：取消与中断恢复（进行中）
 
 ### 已核实的设计

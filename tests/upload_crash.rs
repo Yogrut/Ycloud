@@ -85,10 +85,7 @@ fn parse_response(raw: &[u8]) -> Response {
 
 fn decode_chunked(mut data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    loop {
-        let Some(line_end) = data.windows(2).position(|window| window == b"\r\n") else {
-            break;
-        };
+    while let Some(line_end) = data.windows(2).position(|window| window == b"\r\n") {
         let size_text = String::from_utf8_lossy(&data[..line_end]);
         let size = usize::from_str_radix(size_text.trim(), 16).unwrap_or(0);
         if size == 0 {

@@ -416,6 +416,36 @@ fn assert_no_upload_residue(storage: &std::path::Path) {
     }
 }
 
+/// Debug print only: what the storage tree looks like right after the restart,
+/// before any status assertion runs.
+fn print_after_restart(harness: &Harness, path: &str) {
+    println!(
+        "[debug] after restart: storage/{path} exists = {}",
+        harness.storage().join(path).exists()
+    );
+    let system = harness.storage().join(".ycloud-system");
+    for directory in [
+        "uploads",
+        "copies",
+        "backups",
+        "trash",
+        "transactions",
+        "deletions",
+        "upload-receipts",
+        "upload-anchors",
+    ] {
+        let mut names: Vec<String> = fs::read_dir(system.join(directory))
+            .map(|entries| {
+                entries
+                    .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        println!("[debug] .ycloud-system/{directory}: {names:?}");
+    }
+}
+
 #[test]
 fn killed_mid_body_upload_recovers_as_failed_without_residue() {
     let _serial = SERIAL
@@ -455,6 +485,7 @@ fn killed_mid_body_upload_recovers_as_failed_without_residue() {
 
     harness.start();
     let cookie = harness.login();
+    print_after_restart(&harness, &path);
     let status = harness.wait_terminal_status(&cookie, &storage, &ticket);
     assert!(
         status == "failed" || status == "cancelled" || status.starts_with("gone"),

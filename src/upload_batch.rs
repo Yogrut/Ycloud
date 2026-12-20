@@ -3031,6 +3031,49 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn unknown_item_keeps_its_name_reserved_for_the_next_prepare() {
+        use crate::test_support::{app_state, TestDirectory};
+        use axum::http::header;
+
+        let directory = TestDirectory::new("unknown-reserved-name");
+        let state = app_state(&directory, crate::config::ConfigFile::with_test_storage()).await;
+        let token = state.sessions.create().await;
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, format!("session={token}").parse().unwrap());
+        let prepare = || {
+            prepare_upload_batch(
+                State(state.clone()),
+                headers.clone(),
+                Query(FileQuery::default()),
+                Json(PrepareUploadBatchRequest {
+                    items: vec![PrepareUploadItem {
+                        path: "half.bin".into(),
+                        size: 8,
+                    }],
+                }),
+            )
+        };
+
+        let first = prepare().await.unwrap().0;
+        assert_eq!(first.items[0].path, "half.bin");
+        state
+            .upload_batches
+            .finish_with_status(&first.ticket, "half.bin", UploadStatus::Unknown, None)
+            .await;
+        assert!(state
+            .upload_batches
+            .reserved_paths("primary")
+            .await
+            .contains("half.bin"));
+
+        let second = prepare().await.unwrap().0;
+        assert_eq!(
+            second.items[0].path, "half (1).bin",
+            "an Unknown item must keep its name reserved"
+        );
+    }
+
     fn subject(value: &str) -> RequestSubject {
         RequestSubject::Session(value.into())
     }

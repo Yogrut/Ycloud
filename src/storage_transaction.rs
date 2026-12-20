@@ -2160,4 +2160,52 @@ mod tests {
         );
         drop(paths);
     }
+
+    #[tokio::test]
+    async fn full_receipt_table_keeps_the_published_journal_and_never_looks_unstarted() {
+        let root = TestDirectory::new("receipt-full-journal");
+        let paths = TransactionPaths::initialize(root.path()).await.unwrap();
+        let operation = "abababababababababababababababab";
+        let id = TransactionId::new();
+        let mut journal = ReplaceJournal::new(id.clone(), "report.txt".into()).unwrap();
+        journal.published = true;
+        journal.operation_id = Some(operation.into());
+        journal.operation_size = Some(3);
+        let journal_path = paths.journals.join(format!("{id}.json"));
+        tokio::fs::write(&journal_path, serde_json::to_vec(&journal).unwrap())
+            .await
+            .unwrap();
+        tokio::fs::write(root.path().join("report.txt"), b"new")
+            .await
+            .unwrap();
+        // Fill the receipt table to its limit so ensure_receipt returns TooManyRequests.
+        paths.receipt_count.store(
+            super::receipts::MAX_UPLOAD_RECEIPTS,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+
+        let error = paths.recover(root.path(), || {}).await.unwrap_err();
+        assert!(
+            matches!(error, crate::error::AppError::TooManyRequests),
+            "{error:?}"
+        );
+        assert!(journal_path.exists());
+        assert!(paths.read_receipt(operation).await.unwrap().is_none());
+        // The new verdict helper must refuse: the journal still names the operation.
+        assert!(!paths.upload_never_published(operation).await.unwrap());
+
+        // Free the capacity and recover again: receipt written, journal removed.
+        paths
+            .receipt_count
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        paths.recover(root.path(), || {}).await.unwrap();
+        assert!(!journal_path.exists());
+        let outcome = paths
+            .receipt_outcome("report.txt", 3, operation)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(outcome.commit, crate::error::CommitState::Committed);
+        assert!(!paths.upload_never_published(operation).await.unwrap());
+    }
 }

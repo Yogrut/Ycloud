@@ -375,6 +375,24 @@ impl StorageService {
             .await
     }
 
+    /// Startup-only verdict helper: no receipt file and no journal reference
+    /// this operation id. Holds the mutation gate so a concurrent publication
+    /// cannot be mistaken for a never-started upload.
+    pub(crate) async fn upload_never_published(&self, operation_id: &str) -> AppResult<bool> {
+        let _mutation = self.mutation_gate.lock().await;
+        self.transactions.upload_never_published(operation_id).await
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fill_receipt_table_for_test(&self) {
+        self.transactions.fill_receipt_table_for_test();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear_receipt_count_for_test(&self) {
+        self.transactions.clear_receipt_count_for_test();
+    }
+
     pub(crate) async fn prune_upload_receipts(
         &self,
         retained: &std::collections::HashSet<String>,

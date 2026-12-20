@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
+    error::{CleanupState, CommitState, OperationOutcome},
     state::AppState,
     upload_batch::{namespace_id, operation_id, UnknownUpload},
 };
@@ -78,19 +79,38 @@ impl UploadRecovery {
                 // Advance for every attempted confirmation, including conflicts and
                 // storage errors, so one failing item cannot pin the next window.
                 *next_offset = (*next_offset + 1) % group.len();
+                let operation = operation_id(&item.ticket, &item.path);
                 match backend
-                    .recovered_upload_outcome(
-                        &item.path,
-                        item.size,
-                        &operation_id(&item.ticket, &item.path),
-                    )
+                    .recovered_upload_outcome(&item.path, item.size, &operation)
                     .await
                 {
-                    Ok(Some(outcome)) if outcome.commit != crate::error::CommitState::Unknown => {
+                    Ok(Some(outcome)) if outcome.commit != CommitState::Unknown => {
                         let _ = state
                             .upload_batches
                             .confirm_unknown_outcome(item, outcome)
                             .await;
+                    }
+                    // Only an item that was already Unknown when this process loaded
+                    // the persistent index may be settled as never published. A runtime
+                    // Unknown still has a live owner and keeps the proof path.
+                    Ok(None)
+                        if state
+                            .upload_batches
+                            .loaded_unknown(&item.ticket, &item.path) =>
+                    {
+                        match backend.upload_never_published(&operation).await {
+                            Ok(true) => {
+                                let outcome = OperationOutcome::new(
+                                    CommitState::NotCommitted,
+                                    CleanupState::Complete,
+                                );
+                                let _ = state
+                                    .upload_batches
+                                    .confirm_unknown_outcome(item, outcome)
+                                    .await;
+                            }
+                            _ => continue,
+                        }
                     }
                     Ok(_) => continue, // Missing or unconfirmed proof cannot establish a final result.
                     Err(crate::error::AppError::Conflict(_)) => continue, // One operation remains uncertain; do not starve the others.
@@ -1047,5 +1067,314 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(outcome.commit, CommitState::NotCommitted);
+    }
+
+    fn system_path(state: &AppState, name: &str) -> std::path::PathBuf {
+        state.config.storage_path.join(".ycloud-system").join(name)
+    }
+
+    /// Builds a persisted Unknown item the way a restart does: begin() persists
+    /// InProgress, then a fresh state loads it as Unknown at startup.
+    async fn restart_loading_unknown(
+        directory: &TestDirectory,
+    ) -> (AppState, String, RequestSubject) {
+        let owner = RequestSubject::Session("owner".into());
+        let state = app_state(directory, crate::config::ConfigFile::with_test_storage()).await;
+        let ticket = state
+            .upload_batches
+            .create(
+                owner.clone(),
+                "primary".into(),
+                HashMap::from([("half.bin".into(), ("half.bin".into(), 8))]),
+            )
+            .await
+            .unwrap();
+        state
+            .upload_batches
+            .begin(&ticket, &owner, "primary", "half.bin", 8)
+            .await
+            .unwrap();
+        drop(state);
+        let state = app_state(directory, crate::config::ConfigFile::with_test_storage()).await;
+        (state, ticket, owner)
+    }
+
+    async fn write_startup_receipt(
+        state: &AppState,
+        ticket: &str,
+        confirmed: bool,
+        destination: &str,
+        size: u64,
+    ) {
+        let operation = operation_id(ticket, "half.bin");
+        let body = serde_json::json!({
+            "version": 1,
+            "operation_id": operation,
+            "destination": destination,
+            "size": size,
+            "confirmed": confirmed,
+        });
+        tokio::fs::write(
+            system_path(state, "upload-receipts").join(format!("{operation}.json")),
+            serde_json::to_vec(&body).unwrap(),
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn write_startup_journal(
+        state: &AppState,
+        ticket: &str,
+        published: bool,
+    ) -> std::path::PathBuf {
+        let operation = operation_id(ticket, "half.bin");
+        let id = uuid::Uuid::new_v4().to_string();
+        let body = serde_json::json!({
+            "version": 2,
+            "id": id,
+            "destination": "half.bin",
+            "published": published,
+            "operation_id": operation,
+            "operation_size": 8,
+        });
+        let path = system_path(state, "transactions").join(format!("{id}.json"));
+        tokio::fs::write(&path, serde_json::to_vec(&body).unwrap())
+            .await
+            .unwrap();
+        path
+    }
+
+    #[tokio::test]
+    async fn startup_unknown_without_receipt_or_journal_settles_failed() {
+        let directory = TestDirectory::new("recovery-startup-never-published");
+        let (state, ticket, owner) = restart_loading_unknown(&directory).await;
+        assert_eq!(
+            state
+                .upload_batches
+                .status_for_account(&ticket, &owner, "owner", "primary")
+                .await
+                .unwrap()
+                .items[0]
+                .status,
+            UploadStatus::Unknown
+        );
+        assert!(state.upload_batches.loaded_unknown(&ticket, "half.bin"));
+        let item = state.upload_batches.unknown_items().await.remove(0);
+        let mut recovery = UploadRecovery::default();
+        recovery.recover(&state).await;
+        let status = state
+            .upload_batches
+            .status_for_account(&ticket, &owner, "owner", "primary")
+            .await
+            .unwrap();
+        assert_eq!(status.items[0].status, UploadStatus::Failed);
+        assert_eq!(
+            status.items[0].operation.unwrap().commit,
+            CommitState::NotCommitted
+        );
+        assert!(state.upload_batches.unknown_items().await.is_empty());
+
+        // A second pass is a no-op, and replaying the confirmation is refused.
+        recovery.recover(&state).await;
+        assert_eq!(
+            state
+                .upload_batches
+                .status_for_account(&ticket, &owner, "owner", "primary")
+                .await
+                .unwrap()
+                .items[0]
+                .status,
+            UploadStatus::Failed
+        );
+        let replay = state
+            .upload_batches
+            .confirm_unknown_outcome(
+                &item,
+                OperationOutcome::new(CommitState::NotCommitted, CleanupState::Complete),
+            )
+            .await;
+        assert!(
+            replay.is_err(),
+            "a second Unknown->Failed transition must be refused"
+        );
+    }
+
+    #[tokio::test]
+    async fn startup_unknown_with_unconfirmed_receipt_stays_unknown() {
+        let directory = TestDirectory::new("recovery-startup-unconfirmed-receipt");
+        let (state, ticket, owner) = restart_loading_unknown(&directory).await;
+        write_startup_receipt(&state, &ticket, false, "half.bin", 8).await;
+        UploadRecovery::default().recover(&state).await;
+        assert_eq!(
+            state
+                .upload_batches
+                .status_for_account(&ticket, &owner, "owner", "primary")
+                .await
+                .unwrap()
+                .items[0]
+                .status,
+            UploadStatus::Unknown
+        );
+    }
+
+    #[tokio::test]
+    async fn startup_unknown_with_mismatched_receipt_stays_unknown() {
+        for (label, destination, size) in [("destination", "other.bin", 8), ("size", "half.bin", 9)]
+        {
+            let directory =
+                TestDirectory::new(&format!("recovery-startup-mismatched-receipt-{label}"));
+            let (state, ticket, owner) = restart_loading_unknown(&directory).await;
+            write_startup_receipt(&state, &ticket, true, destination, size).await;
+            UploadRecovery::default().recover(&state).await;
+            assert_eq!(
+                state
+                    .upload_batches
+                    .status_for_account(&ticket, &owner, "owner", "primary")
+                    .await
+                    .unwrap()
+                    .items[0]
+                    .status,
+                UploadStatus::Unknown,
+                "{label}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn startup_unknown_with_corrupt_journal_stays_unknown() {
+        let directory = TestDirectory::new("recovery-startup-corrupt-journal");
+        let (state, ticket, owner) = restart_loading_unknown(&directory).await;
+        let path =
+            system_path(&state, "transactions").join(format!("{}.json", uuid::Uuid::new_v4()));
+        tokio::fs::write(&path, b"{ not valid journal")
+            .await
+            .unwrap();
+        UploadRecovery::default().recover(&state).await;
+        assert_eq!(
+            state
+                .upload_batches
+                .status_for_account(&ticket, &owner, "owner", "primary")
+                .await
+                .unwrap()
+                .items[0]
+                .status,
+            UploadStatus::Unknown
+        );
+        assert!(path.exists());
+    }
+
+    #[tokio::test]
+    async fn published_journal_without_receipt_is_recovered_to_complete() {
+        let directory = TestDirectory::new("recovery-startup-published-journal");
+        let (state, ticket, owner) = restart_loading_unknown(&directory).await;
+        tokio::fs::write(state.config.storage_path.join("half.bin"), b"payload!")
+            .await
+            .unwrap();
+        let journal = write_startup_journal(&state, &ticket, true).await;
+        UploadRecovery::default().recover(&state).await;
+        assert_eq!(
+            state
+                .upload_batches
+                .status_for_account(&ticket, &owner, "owner", "primary")
+                .await
+                .unwrap()
+                .items[0]
+                .status,
+            UploadStatus::Complete
+        );
+        assert!(!journal.exists());
+    }
+
+    #[tokio::test]
+    async fn full_receipt_table_keeps_the_unknown_then_capacity_restores_complete() {
+        let directory = TestDirectory::new("recovery-startup-receipt-full");
+        let (state, ticket, owner) = restart_loading_unknown(&directory).await;
+        tokio::fs::write(state.config.storage_path.join("half.bin"), b"payload!")
+            .await
+            .unwrap();
+        let journal = write_startup_journal(&state, &ticket, true).await;
+        {
+            // Drop the admitted backend before recovery: its read lease would
+            // block the recovery edit guard (same as the other recovery tests).
+            let backend = state.storage_backend("primary").await.unwrap();
+            backend.fill_receipt_table_for_test();
+        }
+        UploadRecovery::default().recover(&state).await;
+        let operation = operation_id(&ticket, "half.bin");
+        let receipt_path = system_path(&state, "upload-receipts").join(format!("{operation}.json"));
+        assert_eq!(
+            state
+                .upload_batches
+                .status_for_account(&ticket, &owner, "owner", "primary")
+                .await
+                .unwrap()
+                .items[0]
+                .status,
+            UploadStatus::Unknown
+        );
+        assert!(
+            journal.exists(),
+            "the journal must survive the failed receipt write"
+        );
+        assert!(!receipt_path.exists());
+        {
+            let backend = state.storage_backend("primary").await.unwrap();
+            backend.clear_receipt_count_for_test();
+        }
+        UploadRecovery::default().recover(&state).await;
+        assert_eq!(
+            state
+                .upload_batches
+                .status_for_account(&ticket, &owner, "owner", "primary")
+                .await
+                .unwrap()
+                .items[0]
+                .status,
+            UploadStatus::Complete
+        );
+        assert!(!journal.exists());
+        assert!(receipt_path.exists());
+    }
+
+    #[tokio::test]
+    async fn runtime_unknown_is_not_settled_by_the_startup_rule() {
+        let directory = TestDirectory::new("recovery-runtime-unknown-not-settled");
+        let state = app_state(&directory, crate::config::ConfigFile::with_test_storage()).await;
+        let owner = RequestSubject::Session("owner".into());
+        let ticket = state
+            .upload_batches
+            .create(
+                owner.clone(),
+                "primary".into(),
+                HashMap::from([("half.bin".into(), ("half.bin".into(), 8))]),
+            )
+            .await
+            .unwrap();
+        state
+            .upload_batches
+            .begin(&ticket, &owner, "primary", "half.bin", 8)
+            .await
+            .unwrap();
+        state
+            .upload_batches
+            .finish_result::<()>(
+                &ticket,
+                "half.bin",
+                &Err(AppError::internal("waiter cancelled")
+                    .with_operation(CommitState::Unknown, CleanupState::Unknown)),
+            )
+            .await;
+        assert!(!state.upload_batches.loaded_unknown(&ticket, "half.bin"));
+        UploadRecovery::default().recover(&state).await;
+        assert_eq!(
+            state
+                .upload_batches
+                .status_for_account(&ticket, &owner, "owner", "primary")
+                .await
+                .unwrap()
+                .items[0]
+                .status,
+            UploadStatus::Unknown
+        );
     }
 }

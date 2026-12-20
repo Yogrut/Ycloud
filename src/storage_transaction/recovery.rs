@@ -380,6 +380,48 @@ impl TransactionPaths {
         Ok(Some(staged))
     }
 
+    /// Called under the storage mutation_gate for an Unknown upload that was
+    /// loaded at startup. True only when no receipt file exists for the
+    /// operation id (contents are not inspected) and no transaction journal
+    /// mentions the same operation id. Any read/parse error is returned so the
+    /// caller keeps Unknown instead of concluding.
+    pub(crate) async fn upload_never_published(&self, operation_id: &str) -> AppResult<bool> {
+        if self.read_receipt(operation_id).await?.is_some() {
+            return Ok(false);
+        }
+        for path in self
+            .inventory(&self.journals, InventoryKind::Journal)
+            .await?
+        {
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                // A temporary journal can only mean a writer was interrupted
+                // mid-step; without a readable record we cannot claim there is none.
+                return Err(AppError::Conflict(
+                    "Temporary journal entry prevents an unstarted-upload verdict".into(),
+                ));
+            }
+            let journal = self.read_journal(&path).await?;
+            if journal.operation_id.as_deref() == Some(operation_id) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fill_receipt_table_for_test(&self) {
+        self.receipt_count.store(
+            super::receipts::MAX_UPLOAD_RECEIPTS,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear_receipt_count_for_test(&self) {
+        self.receipt_count
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
     async fn read_journal(&self, path: &Path) -> AppResult<ReplaceJournal> {
         #[cfg(target_os = "linux")]
         let file = self

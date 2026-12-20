@@ -497,6 +497,14 @@ fn killed_mid_body_upload_recovers_as_failed_without_residue() {
     println!("half-body scenario: status={status}");
     println!("visible entries: {:?}", visible_entries(&harness.storage()));
     println!("system listing: {:?}", system_listing(&harness.storage()));
+
+    // The item is Failed (terminal), so its name is no longer reserved.
+    let (_, again) = harness.prepare(&cookie, &storage, "half.bin", 8);
+    assert_eq!(
+        again, "half.bin",
+        "a failed startup upload must release its name"
+    );
+    println!("prepare after failure: path={again}");
 }
 
 #[test]

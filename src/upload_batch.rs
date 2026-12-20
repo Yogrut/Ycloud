@@ -51,6 +51,10 @@ pub struct UploadBatchStore {
     invalidation_epoch: Arc<AtomicU64>,
     persistence: Option<Arc<BatchPersistence>>,
     receipt_registry: Arc<std::sync::OnceLock<crate::storage_backend::StorageRegistry>>,
+    /// (ticket, path) pairs that were already Unknown when this process loaded
+    /// the persistent batch index. Only these may be settled as never-published;
+    /// Unknowns produced at runtime still have an owner and keep the proof path.
+    startup_unknown: Arc<std::sync::Mutex<HashSet<(String, String)>>>,
 }
 
 struct UploadBatch {
@@ -490,11 +494,22 @@ impl UploadBatchStore {
             invalidation_epoch: Arc::new(AtomicU64::new(0)),
             persistence: None,
             receipt_registry: Arc::new(std::sync::OnceLock::new()),
+            startup_unknown: Arc::new(std::sync::Mutex::new(HashSet::new())),
         }
     }
 
     pub async fn load_persistent(config_path: &std::path::Path, ttl: Duration) -> AppResult<Self> {
         let (persistence, batches) = BatchPersistence::load(config_path, ttl).await?;
+        let startup_unknown: HashSet<(String, String)> = batches
+            .iter()
+            .flat_map(|(ticket, batch)| {
+                batch
+                    .items
+                    .iter()
+                    .filter(|(_, item)| item.status == UploadStatus::Unknown)
+                    .map(move |(path, _)| (ticket.clone(), path.clone()))
+            })
+            .collect();
         Ok(Self {
             batches: Arc::new(Mutex::new(batches)),
             ttl,
@@ -503,7 +518,18 @@ impl UploadBatchStore {
             invalidation_epoch: Arc::new(AtomicU64::new(0)),
             persistence: Some(Arc::new(persistence)),
             receipt_registry: Arc::new(std::sync::OnceLock::new()),
+            startup_unknown: Arc::new(std::sync::Mutex::new(startup_unknown)),
         })
+    }
+
+    /// True only for an Unknown item that was already Unknown when this process
+    /// loaded the persistent index.
+    pub(crate) fn loaded_unknown(&self, ticket: &str, path: &str) -> bool {
+        self.startup_unknown
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .any(|(saved_ticket, saved_path)| saved_ticket == ticket && saved_path == path)
     }
 
     #[cfg(test)]

@@ -22,7 +22,7 @@ pub(super) const MAX_UPLOAD_RECEIPTS: usize = 100_000;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct UploadReceipt {
+pub(super) struct UploadReceipt {
     version: u32,
     operation_id: String,
     destination: String,
@@ -89,7 +89,10 @@ impl TransactionPaths {
         Ok(entries)
     }
 
-    async fn read_receipt(&self, operation_id: &str) -> AppResult<Option<UploadReceipt>> {
+    pub(super) async fn read_receipt(
+        &self,
+        operation_id: &str,
+    ) -> AppResult<Option<UploadReceipt>> {
         let path = self.receipt_path(operation_id)?;
         let Some(metadata) = self.rooted_metadata(&path).await? else {
             return Ok(None);

@@ -406,6 +406,31 @@ impl StorageBackend {
         Ok(guard)
     }
 
+    /// First version: only local storages can prove that an Unknown upload
+    /// never reached publication. S3 is left on the existing proof path.
+    pub(crate) async fn upload_never_published(&self, operation_id: &str) -> AppResult<bool> {
+        match &self.active.kind {
+            StorageBackendKind::S3(_) => Ok(false),
+            StorageBackendKind::Local(storage) => {
+                storage.upload_never_published(operation_id).await
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fill_receipt_table_for_test(&self) {
+        if let StorageBackendKind::Local(storage) = &self.active.kind {
+            storage.fill_receipt_table_for_test();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear_receipt_count_for_test(&self) {
+        if let StorageBackendKind::Local(storage) = &self.active.kind {
+            storage.clear_receipt_count_for_test();
+        }
+    }
+
     pub(crate) async fn recovered_upload_outcome(
         &self,
         path: &str,

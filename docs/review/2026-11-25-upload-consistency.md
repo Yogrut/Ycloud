@@ -101,3 +101,26 @@ concurrent_put_keeps_one_whole_body...             200 runs, failures=0
 2. 上传完成后立即 `kill -9` → 重启后文件内容完整、状态成功。
 
 不向生产代码加失败注入；"已写入未确认"继续由现有单测覆盖。
+
+## 2026-12-20：启动时 Unknown 的「从未发布」判定（本地存储，已实现）
+
+- `UploadBatchStore::load_persistent` 记录启动时已经是 Unknown 的 (ticket, path)
+  集合（`loaded_unknown`）；运行期产生的 Unknown 不在集合内，继续走原证明流程。
+- `upload_recovery.rs` 的 `Ok(None)` 分支，只有集合内条目才在 storage
+  `mutation_gate` 下调用 `upload_never_published(operation_id)`：按 id 直接
+  `read_receipt`，文件存在（无论 confirmed 或是否与条目匹配）就不判定；任一
+  journal 的 `operation_id` 等于它就 不判定；读取/解析错误保持 Unknown；
+  两者都没有时，释放 gate 后 `confirm_unknown_outcome(NotCommitted, Complete)`
+  → 状态 Failed。
+- 首版只做 Local 后端；S3 的 `upload_never_published` 恒为 false。
+
+### 待办（本次不处理）
+
+判不出结果的 Unknown 仍会永久占用 upload 配额（`MAX_RETAINED_BATCHES=128`、
+`MAX_RETAINED_BATCH_ITEMS=40_000`，Unknown 算 recovery work，不会被 expiring
+淘汰），直到人工处理：
+
+- S3 后端的 Unknown（本次不改；`upload_outcome` 找不到对象返回 `Ok(None)` 不推定）；
+- 回执存在但 `confirmed=false` 的 Unknown；
+- journal 损坏或残留 `.tmp` 导致 `upload_never_published` 返回 Err 的 Unknown；
+- 回执存在但 destination/size 与条目不一致的 Unknown（新规则也不判）。

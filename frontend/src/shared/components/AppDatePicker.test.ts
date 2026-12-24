@@ -1,6 +1,9 @@
 import { createApp, nextTick, ref } from 'vue'
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
 import AppDatePicker from './AppDatePicker.vue'
+
+const source = readFileSync('src/shared/components/AppDatePicker.vue', 'utf8')
 
 const apps: ReturnType<typeof createApp>[] = []
 function mount(props: Record<string, unknown>): HTMLElement {
@@ -58,5 +61,39 @@ describe('AppDatePicker', () => {
     expect(dialog.classList.contains('placement-top')).toBe(true)
     expect(dialog.style.position).toBe('')
     expect(dialog.querySelector('footer')).toBeNull()
+  })
+
+  it('steps years without changing the month and months with the single arrows', async () => {
+    const host = mount({ modelValue: '2026-09-15', label: '日期' })
+    host.querySelector<HTMLButtonElement>('.date-picker-trigger')!.click()
+    await nextTick()
+    const header = () => document.querySelector<HTMLElement>('.date-picker-popover header')!
+    const title = () => header().querySelector('strong')!.textContent
+    const arrow = (glyph: string) => [...header().querySelectorAll('button')]
+      .find(button => button.textContent?.trim() === glyph)!
+    expect(arrow('«').getAttribute('aria-label')).toBe('上一年')
+    expect(arrow('»').getAttribute('aria-label')).toBe('下一年')
+    expect(title()).toBe('2026年09月')
+    arrow('»').click(); await nextTick()
+    expect(title()).toBe('2027年09月')
+    arrow('«').click(); await nextTick()
+    expect(title()).toBe('2026年09月')
+    arrow('›').click(); await nextTick()
+    expect(title()).toBe('2026年10月')
+  })
+
+  it('moves from December to January of the next year with the next-month arrow', async () => {
+    const host = mount({ modelValue: '2026-12-15', label: '日期' })
+    host.querySelector<HTMLButtonElement>('.date-picker-trigger')!.click()
+    await nextTick()
+    const arrow = [...document.querySelectorAll<HTMLButtonElement>('.date-picker-popover header button')]
+      .find(button => button.textContent?.trim() === '›')!
+    arrow.click(); await nextTick()
+    expect(document.querySelector('.date-picker-popover header strong')!.textContent).toBe('2027年01月')
+  })
+
+  it('gives the four-arrow header five columns and keeps the title on one line', () => {
+    expect(source).toContain('grid-template-columns: 30px 30px 1fr 30px 30px;')
+    expect(source).toMatch(/\.date-picker-popover header strong \{[^}]*white-space: nowrap;/)
   })
 })

@@ -130,7 +130,7 @@ onScopeDispose(() => window.removeEventListener('popstate', restoreSection))
           </a>
         </nav>
       </aside>
-      <div class="admin-content">
+      <div class="admin-content scrollbar-inset">
         <div v-if="showLoading" class="admin-loading glass">{{ locale.t('common.loading') }}</div>
         <DashboardView v-else-if="info && activeSection === 'dashboard'" :info="info" />
         <SecurityView v-else-if="info && activeSection === 'security'" :info="info" @changed="showNotice" />

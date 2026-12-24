@@ -451,13 +451,13 @@ onBeforeUnmount(() => {
           <button class="sort-btn right" type="button" @click="changeSort('size')">{{ locale.text('大小', 'Size') }} <span>{{ sort === 'size' ? (ascending ? '▲' : '▼') : '' }}</span></button>
           <button class="sort-btn right modified" type="button" @click="changeSort('time')">{{ locale.text('修改时间', 'Modified') }} <span>{{ sort === 'time' ? (ascending ? '▲' : '▼') : '' }}</span></button>
         </div>
-        <div v-if="loading && !retainingGallery && !(galleryMode ? galleryImages.length : visibleEntries.length)" class="empty file-list-body">{{ locale.t('common.loading') }}</div>
-        <div v-else-if="emptyReason" class="empty file-list-body">{{ emptyReason === 'unconfigured' ? locale.text('尚未配置存储，请管理员在后台添加存储。', 'No storage configured. Ask an administrator to add one.') : emptyReason === 'forbidden' ? locale.text('当前账号没有可访问的存储。', 'No storage is accessible to this account.') : locale.text('存储暂不可用，请稍后重试。', 'Storage is temporarily unavailable. Please try again later.') }}</div>
-        <div v-else-if="!(galleryMode ? galleryImages.length : visibleEntries.length)" class="empty file-list-body">{{ appliedQuery ? locale.text('没有匹配的文件', 'No matching files') : galleryMode ? locale.text('此文件夹没有可展示的图片', 'No supported images in this folder') : locale.text('此文件夹为空', 'This folder is empty') }}</div>
-        <div v-else-if="galleryMode" class="file-list-body gallery-list-body">
+        <div v-if="loading && !retainingGallery && !(galleryMode ? galleryImages.length : visibleEntries.length)" class="empty file-list-body scrollbar-inset">{{ locale.t('common.loading') }}</div>
+        <div v-else-if="emptyReason" class="empty file-list-body scrollbar-inset">{{ emptyReason === 'unconfigured' ? locale.text('尚未配置存储，请管理员在后台添加存储。', 'No storage configured. Ask an administrator to add one.') : emptyReason === 'forbidden' ? locale.text('当前账号没有可访问的存储。', 'No storage is accessible to this account.') : locale.text('存储暂不可用，请稍后重试。', 'Storage is temporarily unavailable. Please try again later.') }}</div>
+        <div v-else-if="!(galleryMode ? galleryImages.length : visibleEntries.length)" class="empty file-list-body scrollbar-inset">{{ appliedQuery ? locale.text('没有匹配的文件', 'No matching files') : galleryMode ? locale.text('此文件夹没有可展示的图片', 'No supported images in this folder') : locale.text('此文件夹为空', 'This folder is empty') }}</div>
+        <div v-else-if="galleryMode" class="file-list-body gallery-list-body scrollbar-inset">
           <GalleryGrid ref="galleryGrid" :key="JSON.stringify([currentStorageId, path, pageSize, appliedQuery])" :entries="visibleEntries" :storage-id="currentStorageId" :can-download="capabilities.download" :paused="!!activeGalleryEntry || loading" :selected="selected" @open="openEntry" @select="toggleSelection($event.path)" @context-menu="openRowMenu" />
         </div>
-        <div v-else class="file-list-body">
+        <div v-else class="file-list-body scrollbar-inset">
           <div
             v-for="entry in visibleEntries"
             :key="entry.path"

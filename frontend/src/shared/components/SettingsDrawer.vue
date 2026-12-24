@@ -41,7 +41,7 @@ onBeforeUnmount(() => {
         <h2 :id="titleId">{{ title }}</h2>
         <button class="drawer-close" type="button" :disabled="busy" :aria-label="locale.t('common.close')" @click="close"><AppIcon name="close" :size="18" weight="regular" /></button>
       </header>
-      <div class="settings-drawer-content"><slot /></div>
+      <div class="settings-drawer-content scrollbar-inset"><slot /></div>
     </section>
   </div>
 </template>

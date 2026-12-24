@@ -507,4 +507,23 @@ describe('AccountView', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     app.unmount()
   })
+
+  it('reveals a typed replacement web password through the shared password input', async () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const app = mountAccount(host)
+    try {
+      host.querySelectorAll<HTMLButtonElement>('.setting-row button')[2]!.click()
+      await nextTick()
+      const input = host.querySelector<HTMLInputElement>('.account-credentials input')!
+      input.value = 'replacement-password'
+      input.dispatchEvent(new Event('input'))
+      await nextTick()
+      const toggle = host.querySelector<HTMLButtonElement>('.password-input-toggle')!
+      expect(input.type).toBe('password')
+      toggle.click(); await nextTick()
+      expect(input.type).toBe('text')
+      expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    } finally { app.unmount() }
+  })
 })

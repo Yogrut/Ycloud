@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
 import AppFeedback from './AppFeedback.vue'
+import PasswordInput from './PasswordInput.vue'
 import { ref } from 'vue'
 import { useLocale } from '../i18n'
 
@@ -35,8 +36,8 @@ function updateUsername(event: Event): void {
   emit('credentials-change')
 }
 
-function updatePassword(event: Event): void {
-  emit('update:password', (event.target as HTMLInputElement).value)
+function updatePassword(value: string): void {
+  emit('update:password', value)
   emit('credentials-change')
 }
 
@@ -95,7 +96,7 @@ function updateTotpCode(event: Event): void {
       </label>
       <label>
         <span>{{ locale.text('密码', 'Password') }}</span>
-        <input :value="props.password" class="input" type="password" autocomplete="current-password" @input="updatePassword">
+        <PasswordInput :model-value="props.password" class="input" autocomplete="current-password" @update:model-value="updatePassword" />
       </label>
       <label v-if="totpRequired">
         <span>{{ locale.text('动态验证码或恢复码', 'Authenticator or recovery code') }}</span>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
 import AppFeedback from '../../shared/components/AppFeedback.vue'
+import PasswordInput from '../../shared/components/PasswordInput.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -78,16 +79,20 @@ onMounted(detectExistingAccess)
           <form ref="formRef" class="login-form" @submit.prevent="submit">
             <div class="login-field">
               <Label for="web-password">{{ locale.t('login.webPassword') }}</Label>
-              <Input
-                id="web-password"
-                v-model="password"
-                class="h-11 rounded-full px-4 text-sm md:text-sm"
-                type="password"
-                autocomplete="current-password"
-                autofocus
-                required
-                :placeholder="locale.t('login.passwordPlaceholder')"
-              />
+              <PasswordInput v-model="password">
+                <template #input="{ type }">
+                  <Input
+                    id="web-password"
+                    v-model="password"
+                    class="h-11 rounded-full px-4 text-sm md:text-sm"
+                    :type="type"
+                    autocomplete="current-password"
+                    autofocus
+                    required
+                    :placeholder="locale.t('login.passwordPlaceholder')"
+                  />
+                </template>
+              </PasswordInput>
             </div>
             <Button class="h-11 w-full rounded-full text-sm font-semibold" type="submit" :disabled="submitting">
               {{ locale.t(submitting ? 'login.submitting' : 'login.enter') }}

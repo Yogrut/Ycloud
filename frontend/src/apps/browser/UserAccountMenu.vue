@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getIdentity, getUserTraffic, type Identity, type UserTraffic } from '../../shared/api/auth'
 import { userLogin } from '../../shared/api/browser'
 import UserTrafficRings from '../../shared/components/UserTrafficRings.vue'
+import PasswordInput from '../../shared/components/PasswordInput.vue'
 import AppIcon from '../../shared/components/AppIcon.vue'
 import AppFeedback from '../../shared/components/AppFeedback.vue'
 import { useLocale } from '../../shared/i18n'
@@ -163,7 +164,7 @@ defineExpose({ open, refreshIdentity })
         </div>
         <form class="user-login-form" @submit.prevent="submit">
           <label>{{ locale.text('用户名', 'Username') }}<input v-model="username" class="input" autocomplete="username" autofocus :disabled="busy" :placeholder="locale.text('输入用户名', 'Username')"></label>
-          <label>{{ locale.text('密码', 'Password') }}<input v-model="password" class="input" type="password" autocomplete="current-password" :disabled="busy" :placeholder="locale.text('输入密码', 'Password')"></label>
+          <label>{{ locale.text('密码', 'Password') }}<PasswordInput v-model="password" class="input" autocomplete="current-password" :disabled="busy" :placeholder="locale.text('输入密码', 'Password')" /></label>
           <AppFeedback :message="error" :revision="feedbackRevision" />
           <button class="btn user-login-submit" type="submit" :disabled="busy">{{ busy ? locale.text('登录中…', 'Signing in…') : locale.text('登录', 'Sign in') }}</button>
         </form>

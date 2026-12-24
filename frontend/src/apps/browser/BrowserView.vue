@@ -6,6 +6,7 @@ import AppIcon from '../../shared/components/AppIcon.vue'
 import AppFeedback from '../../shared/components/AppFeedback.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 import AdminLoginCard from '../../shared/components/AdminLoginCard.vue'
+import PasswordInput from '../../shared/components/PasswordInput.vue'
 import AppSelect from '../../shared/components/AppSelect.vue'
 import LocaleToggle from '../../shared/components/LocaleToggle.vue'
 import ThemeToggle from '../../shared/components/ThemeToggle.vue'
@@ -566,7 +567,7 @@ onBeforeUnmount(() => {
   <div v-if="showUnlock" class="overlay active" @click.self="showUnlock = false">
     <form class="modal short-field-dialog" @submit.prevent="submitUnlock">
       <h2>{{ locale.text('请输入', 'Password required') }}</h2><p>{{ locale.text('此文件夹已锁定，请输入密码：', 'This folder is locked. Enter its password:') }}</p>
-      <input v-model="unlockPassword" class="input" type="password" autocomplete="current-password" autofocus>
+      <PasswordInput v-model="unlockPassword" class="input" autocomplete="current-password" autofocus />
       <AppFeedback :message="unlockError" :revision="feedbackRevision" />
       <div class="modal-actions"><button class="btn secondary" type="button" @click="showUnlock = false">{{ locale.t('common.cancel') }}</button><button class="btn" type="submit">{{ locale.t('common.confirm') }}</button></div>
     </form>

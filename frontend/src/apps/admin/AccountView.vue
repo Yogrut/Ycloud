@@ -2,6 +2,7 @@
 import AppFeedback from '../../shared/components/AppFeedback.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 import AppIcon from '../../shared/components/AppIcon.vue'
+import PasswordInput from '../../shared/components/PasswordInput.vue'
 import { computed, ref, watch } from 'vue'
 import SettingRow from '../../shared/components/SettingRow.vue'
 import DomainBindingSetting from './DomainBindingSetting.vue'
@@ -131,11 +132,11 @@ async function submit(confirmed = false): Promise<void> {
         </label>
         <label v-if="editor === 'adminPassword'" class="compact-field">
           <span>{{ locale.text('管理员密码', 'Administrator password') }}</span>
-          <input v-model="draft.adminPassword" aria-required="true" type="password" autocomplete="new-password" :minlength="ADMIN_ACCOUNT_PASSWORD_MINIMUMS.administrator" @focus="selectMask">
+          <PasswordInput v-model="draft.adminPassword" aria-required="true" autocomplete="new-password" :minlength="ADMIN_ACCOUNT_PASSWORD_MINIMUMS.administrator" @focus="selectMask" />
         </label>
         <label v-if="editor === 'webPassword'" class="compact-field">
           <span>{{ locale.text('网页访问密码', 'Browser access password') }}</span>
-          <input v-model="draft.webPassword" type="password" autocomplete="new-password" @focus="selectMask">
+          <PasswordInput v-model="draft.webPassword" autocomplete="new-password" @focus="selectMask" />
         </label>
       </div>
       <AppFeedback :revision="feedbackRevision" :message="errorMessage" />
@@ -165,7 +166,7 @@ async function submit(confirmed = false): Promise<void> {
         <div class="settings-grid account-grid">
           <label class="compact-field">
             <span>{{ locale.text('当前管理员密码', 'Current administrator password') }}</span>
-            <input v-model="totpPassword" aria-required="true" type="password" autocomplete="current-password">
+            <PasswordInput v-model="totpPassword" aria-required="true" autocomplete="current-password" />
           </label>
           <label v-if="totpEnabled || totpSetup" class="compact-field">
             <span>{{ locale.text('动态验证码或恢复码', 'Authenticator or recovery code') }}</span>

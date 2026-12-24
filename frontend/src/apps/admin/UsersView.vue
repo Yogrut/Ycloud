@@ -2,6 +2,7 @@
 import AppFeedback from '../../shared/components/AppFeedback.vue'
 import TrafficQuotaFields from '../../shared/components/TrafficQuotaFields.vue'
 import SettingsDrawer from '../../shared/components/SettingsDrawer.vue'
+import PasswordInput from '../../shared/components/PasswordInput.vue'
 import AppSwitch from '../../shared/components/AppSwitch.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 import { computed, onMounted, ref, useId } from 'vue'
@@ -180,7 +181,7 @@ async function remove(): Promise<void> {
 
   <SettingsDrawer v-if="editing !== undefined" :title="editing ? locale.text('编辑用户', 'Edit user') : locale.text('新建用户', 'New user')" :busy="saving" wide @close="editing = undefined">
     <form class="modal user-editor" @submit.prevent="feedbackRevision++; save()">
-      <div class="user-basic-grid"><label>{{ locale.text('用户名', 'Username') }}<input v-model="username" aria-required="true" class="input" maxlength="128" autocomplete="off"></label><label>{{ editing ? locale.text('新密码（留空不改）', 'New password (leave blank to keep)') : locale.text('密码（至少 12 位）', 'Password (12+ characters)') }}<input v-model="password" :aria-required="!editing" class="input" type="password" autocomplete="new-password"></label></div>
+      <div class="user-basic-grid"><label>{{ locale.text('用户名', 'Username') }}<input v-model="username" aria-required="true" class="input" maxlength="128" autocomplete="off"></label><label>{{ editing ? locale.text('新密码（留空不改）', 'New password (leave blank to keep)') : locale.text('密码（至少 12 位）', 'Password (12+ characters)') }}<PasswordInput v-model="password" :aria-required="!editing" class="input" autocomplete="new-password" /></label></div>
       <AppSwitch v-model="enabled" :label="locale.text('启用账号', 'Enable account')" :disabled="saving" />
       <TrafficQuotaFields v-model="trafficQuota" flat :label="locale.text('账号流量额度', 'Account traffic allowance')" :disabled="saving || !trafficReady" />
       <div class="storage-grant-list">

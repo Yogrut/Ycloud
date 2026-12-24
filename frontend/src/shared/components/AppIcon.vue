@@ -11,6 +11,8 @@ import {
   PhCloud,
   PhCheckCircle,
   PhCopy,
+  PhEye,
+  PhEyeSlash,
   PhFile,
   PhFileText,
   PhFileArchive,
@@ -72,6 +74,8 @@ export type AppIconName =
   | 'copy'
   | 'delete'
   | 'download'
+  | 'eye'
+  | 'eye-off'
   | 'file'
   | 'file-text'
   | 'file-archive'
@@ -132,6 +136,8 @@ const icons = {
   copy: PhCopy,
   delete: PhTrash,
   download: PhArrowCircleDown,
+  eye: PhEye,
+  'eye-off': PhEyeSlash,
   file: PhFile,
   'file-text': PhFileText,
   'file-archive': PhFileArchive,

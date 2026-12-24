@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppFeedback from '../../shared/components/AppFeedback.vue'
+import PasswordInput from '../../shared/components/PasswordInput.vue'
 import SettingsDrawer from '../../shared/components/SettingsDrawer.vue'
 import AppSwitch from '../../shared/components/AppSwitch.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
@@ -196,7 +197,7 @@ async function confirmDelete(): Promise<void> {
         </label>
         <label class="webdav-password-field">
           {{ locale.text('WebDAV 密码', 'WebDAV password') }}
-          <input v-model="password" :aria-required="webdavEnabled && !editing?.has_password" class="input" type="password" maxlength="1024" autocomplete="new-password" @focus="selectMask">
+          <PasswordInput v-model="password" :aria-required="webdavEnabled && !editing?.has_password" class="input" maxlength="1024" autocomplete="new-password" @focus="selectMask" />
         </label>
         <label class="full-field connection-path-field">
           {{ locale.text('连接路径', 'Connection path') }}

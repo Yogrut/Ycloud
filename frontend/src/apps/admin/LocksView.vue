@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppFeedback from '../../shared/components/AppFeedback.vue'
+import PasswordInput from '../../shared/components/PasswordInput.vue'
 import SettingsDrawer from '../../shared/components/SettingsDrawer.vue'
 import ConfirmDialog from '../../shared/components/ConfirmDialog.vue'
 import { computed, ref } from 'vue'
@@ -168,7 +169,7 @@ async function confirmDelete(): Promise<void> {
       <p class="field-hint">{{ locale.text('保存时自动统一为 /目录；不能是根目录，也不能与已启用 WebDAV 的父、当前或子目录重叠。', 'Paths are normalized when saved. The root is not allowed, and the path cannot overlap an enabled WebDAV mount at any level.') }}</p>
       <label>
         {{ locale.text('锁密码', 'Lock password') }}
-        <input v-model="password" class="input" type="password" :required="!editing" minlength="8" maxlength="1024" autocomplete="new-password" @focus="selectMask">
+        <PasswordInput v-model="password" class="input" :required="!editing" minlength="8" maxlength="1024" autocomplete="new-password" @focus="selectMask" />
       </label>
       <p class="field-hint">{{ locale.text('至少 8 位；编辑时保留掩码表示不修改密码，不需要保护时请删除该锁。', 'At least 8 characters. Leave the mask unchanged while editing to keep the current password; delete the lock to remove protection.') }}</p>
       <AppFeedback v-if="!pendingDelete" :revision="feedbackRevision" :message="errorMessage" />

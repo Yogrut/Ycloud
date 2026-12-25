@@ -120,7 +120,7 @@ async function submit(confirmed = false): Promise<void> {
       <SettingRow :label="settingLabels.adminPassword" value="••••••" @edit="openEditor('adminPassword')" />
       <SettingRow :label="settingLabels.webPassword" :value="info.has_global_web_password ? '••••••' : locale.text('未设置', 'Not set')" @edit="openEditor('webPassword')" />
       <SettingRow :label="settingLabels.totp" :value="totpEnabled ? locale.text('已启用', 'Enabled') : locale.text('未启用', 'Disabled')" @edit="openEditor('totp')" />
-      <DomainBindingSetting :initial="info.domain_binding" />
+      <DomainBindingSetting :initial="info.domain_binding" @saved="emit('saved', $event)" />
     </div>
   </section>
   <SettingsDrawer v-if="editor" :title="settingLabels[editor]" :busy="saving || totpBusy || confirmRemoval" @close="closeEditor">

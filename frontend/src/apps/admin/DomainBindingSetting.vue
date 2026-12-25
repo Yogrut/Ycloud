@@ -11,8 +11,8 @@ const props = defineProps<{ initial?: DomainBindingView }>()
 const emit = defineEmits<{ saved: [message: string] }>()
 const locale = useLocale()
 const feedbackRevision = ref(0)
-const { status, open, busy, url, proxyIps, error, message, noticeUrl, show, submit, cancel } = useDomainBinding(() => props.initial, () => {
-  if (!noticeUrl.value) emit('saved', message.value)
+const { status, open, busy, url, proxyIps, error, message, show, submit, cancel } = useDomainBinding(() => props.initial, () => {
+  emit('saved', message.value)
 })
 const label = computed(() => locale.text('域名绑定', 'Domain binding'))
 const summary = computed(() => status.value.binding?.public_url ?? locale.text('未设置', 'Not set'))
@@ -34,16 +34,9 @@ const summary = computed(() => status.value.binding?.public_url ?? locale.text('
       </div>
     </form>
   </SettingsDrawer>
-  <p v-if="noticeUrl" class="domain-binding-notice" role="status">
-    {{ locale.text('绑定已生效，请使用', 'Binding is active. Please use') }}
-    <a :href="noticeUrl">{{ noticeUrl }}</a>
-    {{ locale.text('访问', 'to access.') }}
-  </p>
 </template>
 
 <style scoped>
 .domain-binding-form { font-size: 14px; line-height: 1.6; }
 .domain-binding-form p { margin: 0; }
-.domain-binding-notice { margin: -4px 0 24px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--panel-soft); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-.domain-binding-notice a { color: var(--accent); text-decoration: underline; }
 </style>

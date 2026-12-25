@@ -1,5 +1,5 @@
 import { effectScope, nextTick, ref, type EffectScope } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../../shared/api/client'
 import { getDomainBinding, removeDomainBinding, saveDomainBinding, type DomainBindingView } from '../../shared/api/admin'
 import { useLocale } from '../../shared/i18n'
@@ -12,8 +12,6 @@ const remove = vi.mocked(removeDomainBinding)
 const empty: DomainBindingView = { binding: null, source: 'none' }
 const bound: DomainBindingView = { binding: { public_url: 'https://cloud.example.com' }, source: 'settings' }
 const scopes: EffectScope[] = []
-const setLocation = (url: string) => (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(url)
-beforeEach(() => setLocation('https://cloud.example.com/admin/account'))
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -365,37 +363,11 @@ describe('domain binding editor', () => {
     await editor.submit()
     expect(editor.open.value).toBe(false)
     expect(editor.error.value).toBe('')
-    expect(editor.noticeUrl.value).toBe('')
     expect(editor.message.value).toBe('域名绑定已立即生效，请使用绑定域名访问。')
     expect(onSaved).toHaveBeenCalledOnce()
   })
 
-  it('exposes the new URL as a notice when the saved binding uses a different origin', async () => {
-    setLocation('https://old.example.com/admin/account')
-    read.mockResolvedValue(empty)
-    save.mockResolvedValue(bound)
-    const onSaved = vi.fn()
-    const { editor } = setup(undefined, onSaved)
-    await editor.show()
-    editor.url.value = 'https://cloud.example.com'
-    await editor.submit()
-    expect(editor.open.value).toBe(false)
-    expect(editor.message.value).toBe('')
-    expect(editor.noticeUrl.value).toBe('https://cloud.example.com')
-    expect(onSaved).toHaveBeenCalledOnce()
-  })
 
-  it('treats an unparseable public URL as an ordinary success', async () => {
-    read.mockResolvedValue(empty)
-    save.mockResolvedValue({ binding: { public_url: 'not a valid url' }, source: 'settings' })
-    const { editor } = setup()
-    await editor.show()
-    editor.url.value = 'https://cloud.example.com'
-    await expect(editor.submit()).resolves.toBeUndefined()
-    expect(editor.open.value).toBe(false)
-    expect(editor.noticeUrl.value).toBe('')
-    expect(editor.message.value).toBe('域名绑定已立即生效，请使用绑定域名访问。')
-  })
 
   it('keeps the editor open with an error when the save request fails', async () => {
     read.mockResolvedValue(empty)
@@ -406,7 +378,6 @@ describe('domain binding editor', () => {
     await editor.submit()
     expect(editor.open.value).toBe(true)
     expect(editor.error.value).toBe('save failed')
-    expect(editor.noticeUrl.value).toBe('')
   })
 
   it('closes the editor and calls onSaved after a successful removal', async () => {
@@ -418,20 +389,7 @@ describe('domain binding editor', () => {
     editor.url.value = ''
     await editor.submit()
     expect(editor.open.value).toBe(false)
-    expect(editor.noticeUrl.value).toBe('')
     expect(editor.message.value).toContain('恢复 HTTP 访问模式')
     expect(onSaved).toHaveBeenCalledOnce()
-  })
-  it('keeps the hook message empty for a different-origin save in English too', async () => {
-    useLocale().set('en')
-    setLocation('https://old.example.com/admin/account')
-    read.mockResolvedValue(empty)
-    save.mockResolvedValue(bound)
-    const { editor } = setup()
-    await editor.show()
-    editor.url.value = 'https://cloud.example.com'
-    await editor.submit()
-    expect(editor.message.value).toBe('')
-    expect(editor.noticeUrl.value).toBe('https://cloud.example.com')
   })
 })

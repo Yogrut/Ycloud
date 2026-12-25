@@ -8,15 +8,6 @@ function bindingSnapshot(view?: DomainBindingView): DomainBindingView {
   return { binding, source: view?.source ?? 'none' }
 }
 
-function differsFromPageOrigin(publicUrl: string): boolean {
-  try {
-    return new URL(publicUrl).origin !== window.location.origin
-  } catch {
-    // A server-normalized URL should always parse; an invalid one is treated as same-origin.
-    return false
-  }
-}
-
 export function useDomainBinding(getInitial: () => DomainBindingView | undefined, onSaved?: () => void) {
   const locale = useLocale()
   const status = ref(bindingSnapshot(getInitial()))
@@ -26,7 +17,6 @@ export function useDomainBinding(getInitial: () => DomainBindingView | undefined
   const proxyIps = ref('')
   const error = ref('')
   const message = ref('')
-  const noticeUrl = ref('')
   let disposed = false
   let readRequest: AbortController | undefined
 
@@ -42,7 +32,6 @@ export function useDomainBinding(getInitial: () => DomainBindingView | undefined
     open.value = true
     error.value = ''
     message.value = ''
-    noticeUrl.value = ''
     busy.value = true
     const controller = new AbortController()
     readRequest = controller
@@ -63,7 +52,6 @@ export function useDomainBinding(getInitial: () => DomainBindingView | undefined
     busy.value = true
     error.value = ''
     message.value = ''
-    noticeUrl.value = ''
     const publicUrl = url.value.trim()
     const isRemoval = !publicUrl
     try {
@@ -75,13 +63,9 @@ export function useDomainBinding(getInitial: () => DomainBindingView | undefined
       status.value = bindingSnapshot(result)
       syncDraft()
       open.value = false
-      const savedUrl = isRemoval ? undefined : result.binding?.public_url
-      noticeUrl.value = savedUrl && differsFromPageOrigin(savedUrl) ? savedUrl : ''
-      if (!noticeUrl.value) {
-        message.value = isRemoval
-          ? locale.text('已解除域名绑定，Ycloud 已恢复 HTTP 访问模式。', 'Domain binding removed. Ycloud is using HTTP access again.')
-          : locale.text('域名绑定已立即生效，请使用绑定域名访问。', 'Domain binding is active. Use the bound domain to access Ycloud.')
-      }
+      message.value = isRemoval
+        ? locale.text('已解除域名绑定，Ycloud 已恢复 HTTP 访问模式。', 'Domain binding removed. Ycloud is using HTTP access again.')
+        : locale.text('域名绑定已立即生效，请使用绑定域名访问。', 'Domain binding is active. Use the bound domain to access Ycloud.')
       onSaved?.()
     } catch (reason) {
       if (!disposed) error.value = reason instanceof Error ? reason.message : locale.text('保存失败', 'Unable to save changes')
@@ -96,7 +80,6 @@ export function useDomainBinding(getInitial: () => DomainBindingView | undefined
     syncDraft()
     error.value = ''
     message.value = ''
-    noticeUrl.value = ''
   }
 
   onScopeDispose(() => {
@@ -107,9 +90,8 @@ export function useDomainBinding(getInitial: () => DomainBindingView | undefined
     proxyIps.value = ''
     error.value = ''
     message.value = ''
-    noticeUrl.value = ''
     // Submitted writes keep running; their late results must not revive this editor.
   })
 
-  return { status, open, busy, url, proxyIps, error, message, noticeUrl, show, submit, cancel }
+  return { status, open, busy, url, proxyIps, error, message, show, submit, cancel }
 }

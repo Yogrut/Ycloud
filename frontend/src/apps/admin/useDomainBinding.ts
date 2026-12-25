@@ -77,11 +77,11 @@ export function useDomainBinding(getInitial: () => DomainBindingView | undefined
       open.value = false
       const savedUrl = isRemoval ? undefined : result.binding?.public_url
       noticeUrl.value = savedUrl && differsFromPageOrigin(savedUrl) ? savedUrl : ''
-      message.value = noticeUrl.value
-        ? locale.text(`绑定已生效，请使用 ${noticeUrl.value} 访问`, `Binding is active. Please use ${noticeUrl.value} to access.`)
-        : isRemoval
+      if (!noticeUrl.value) {
+        message.value = isRemoval
           ? locale.text('已解除域名绑定，Ycloud 已恢复 HTTP 访问模式。', 'Domain binding removed. Ycloud is using HTTP access again.')
           : locale.text('域名绑定已立即生效，请使用绑定域名访问。', 'Domain binding is active. Use the bound domain to access Ycloud.')
+      }
       onSaved?.()
     } catch (reason) {
       if (!disposed) error.value = reason instanceof Error ? reason.message : locale.text('保存失败', 'Unable to save changes')

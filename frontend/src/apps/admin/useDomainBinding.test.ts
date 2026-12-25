@@ -380,7 +380,7 @@ describe('domain binding editor', () => {
     editor.url.value = 'https://cloud.example.com'
     await editor.submit()
     expect(editor.open.value).toBe(false)
-    expect(editor.message.value).toBe('绑定已生效，请使用 https://cloud.example.com 访问')
+    expect(editor.message.value).toBe('')
     expect(editor.noticeUrl.value).toBe('https://cloud.example.com')
     expect(onSaved).toHaveBeenCalledOnce()
   })
@@ -422,7 +422,7 @@ describe('domain binding editor', () => {
     expect(editor.message.value).toContain('恢复 HTTP 访问模式')
     expect(onSaved).toHaveBeenCalledOnce()
   })
-  it('localizes the different-origin notice text in English', async () => {
+  it('keeps the hook message empty for a different-origin save in English too', async () => {
     useLocale().set('en')
     setLocation('https://old.example.com/admin/account')
     read.mockResolvedValue(empty)
@@ -431,7 +431,7 @@ describe('domain binding editor', () => {
     await editor.show()
     editor.url.value = 'https://cloud.example.com'
     await editor.submit()
-    expect(editor.message.value).toBe('Binding is active. Please use https://cloud.example.com to access.')
+    expect(editor.message.value).toBe('')
     expect(editor.noticeUrl.value).toBe('https://cloud.example.com')
   })
 })

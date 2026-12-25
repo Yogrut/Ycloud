@@ -1,6 +1,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DomainBindingView } from '../../shared/api/admin'
+import { useLocale } from '../../shared/i18n'
 import DomainBindingSetting from './DomainBindingSetting.vue'
 
 const setLocation = (url: string) => (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM.setURL(url)
@@ -11,7 +12,7 @@ const binding = { public_url: 'https://cloud.example.com' }
 const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)); await nextTick() }
 
-afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren() })
+afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); useLocale().set('zh-CN') })
 
 function mount(initial = empty, onSaved?: (message: string) => void) {
   const host = document.createElement('div'); document.body.append(host)
@@ -169,7 +170,7 @@ describe('DomainBindingSetting', () => {
     expect(fetch).toHaveBeenLastCalledWith('/api/admin/domain-binding', expect.objectContaining({
       method: 'PUT', body: JSON.stringify({ public_url: binding.public_url, trusted_proxy_ips: [] }),
     }))
-    expect(document.querySelector('.app-toast.success')?.textContent).toContain('域名绑定已立即生效')
+    expect(document.querySelector('.app-toast.success')).toBeNull()
     expect(host.querySelector('.settings-drawer')).toBeNull()
     expect(host.querySelector('input[type="url"]')).toBeNull()
     expect(host.querySelector('.domain-open-link')).toBeNull()
@@ -211,7 +212,7 @@ describe('DomainBindingSetting', () => {
     expect(host.querySelector('.setting-row')?.textContent).toContain(binding.public_url)
     host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle()
     expect(fetch).toHaveBeenLastCalledWith('/api/admin/domain-binding', expect.objectContaining({ method: 'DELETE' }))
-    expect(document.querySelector('.app-toast.success')?.textContent).toContain('已解除域名绑定')
+    expect(document.querySelector('.app-toast.success')).toBeNull()
     expect(input.value).toBe('')
     expect(host.querySelector('.setting-row')?.textContent).toContain('未设置')
     expect(host.querySelector('.domain-open-link')).toBeNull()
@@ -261,7 +262,7 @@ describe('DomainBindingSetting', () => {
       expect(host.querySelector('.settings-drawer')).toBeNull()
       expect(host.querySelector('.domain-binding-notice')).toBeNull()
       expect(onSaved).toHaveBeenCalledWith('域名绑定已立即生效，请使用绑定域名访问。')
-      expect(document.querySelector('.app-toast.success')?.textContent).toContain('域名绑定已立即生效')
+      expect(document.querySelector('.app-toast.success')).toBeNull()
     } finally { app.unmount() }
   })
 
@@ -288,10 +289,28 @@ describe('DomainBindingSetting', () => {
       expect(onSaved).not.toHaveBeenCalled()
       expect(reload).not.toHaveBeenCalled()
       expect(assign).not.toHaveBeenCalled()
-      expect(document.querySelector('.app-toast.success')?.textContent).toContain('绑定已生效，请使用')
+      expect(document.querySelector('.app-toast.success')).toBeNull()
     } finally { app.unmount() }
   })
 
+  it('renders the new-origin notice in English', async () => {
+    useLocale().set('en')
+    setLocation('https://old.example.com/admin/account')
+    const saved: DomainBindingView = { binding, source: 'settings' }
+    const fetch = vi.fn().mockResolvedValueOnce(response(empty)).mockResolvedValueOnce(response(saved))
+    vi.stubGlobal('fetch', fetch)
+    const { app, host } = mount()
+    try {
+      host.querySelector<HTMLButtonElement>('.setting-row button')!.click(); await settle()
+      const input = host.querySelector<HTMLInputElement>('input[type="url"]')!
+      input.value = binding.public_url; input.dispatchEvent(new Event('input'))
+      host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle()
+      const notice = host.querySelector<HTMLElement>('.domain-binding-notice')!
+      expect(notice.textContent?.replace(/\s+/g, ' ').trim()).toBe('Binding is active. Please use https://cloud.example.com to access.')
+      expect(notice.querySelector('a')?.getAttribute('href')).toBe(binding.public_url)
+      expect(document.querySelector('.app-toast.success')).toBeNull()
+    } finally { app.unmount() }
+  })
   it('treats an unparseable binding URL as an ordinary success without a link', async () => {
     const fetch = vi.fn().mockResolvedValueOnce(response(empty))
       .mockResolvedValueOnce(response({ binding: { public_url: 'not a valid url' }, source: 'settings' }))
@@ -305,7 +324,7 @@ describe('DomainBindingSetting', () => {
       host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await settle()
       expect(host.querySelector('.domain-binding-notice')).toBeNull()
       expect(onSaved).toHaveBeenCalledWith('域名绑定已立即生效，请使用绑定域名访问。')
-      expect(document.querySelector('.app-toast.success')?.textContent).toContain('域名绑定已立即生效')
+      expect(document.querySelector('.app-toast.success')).toBeNull()
     } finally { app.unmount() }
   })
 

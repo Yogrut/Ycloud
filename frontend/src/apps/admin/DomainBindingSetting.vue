@@ -11,13 +11,7 @@ const props = defineProps<{ initial?: DomainBindingView }>()
 const emit = defineEmits<{ saved: [message: string] }>()
 const locale = useLocale()
 const feedbackRevision = ref(0)
-const pageRevision = ref(0)
-const pageMessage = ref('')
 const { status, open, busy, url, proxyIps, error, message, noticeUrl, show, submit, cancel } = useDomainBinding(() => props.initial, () => {
-  pageMessage.value = message.value
-  pageRevision.value += 1
-  // A mismatch means this page's origin can no longer call the API; show the
-  // persistent link below instead of asking the parent to reload its data.
   if (!noticeUrl.value) emit('saved', message.value)
 })
 const label = computed(() => locale.text('域名绑定', 'Domain binding'))
@@ -45,7 +39,6 @@ const summary = computed(() => status.value.binding?.public_url ?? locale.text('
     <a :href="noticeUrl">{{ noticeUrl }}</a>
     {{ locale.text('访问', 'to access.') }}
   </p>
-  <AppFeedback :revision="pageRevision" :message="pageMessage" kind="success" />
 </template>
 
 <style scoped>

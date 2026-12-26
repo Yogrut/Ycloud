@@ -56,6 +56,7 @@ pub struct AppState {
     pub(crate) config_updates: Arc<Mutex<()>>,
     storage_updates: Arc<Mutex<()>>,
     local_io_gate: Arc<Semaphore>,
+    local_upload_gate: Arc<Semaphore>,
     pub(crate) retired_storage: crate::config::RetiredStorage,
 }
 
@@ -122,6 +123,7 @@ impl AppState {
             ));
         }
         let local_io_gate = Arc::new(Semaphore::new(config.io_concurrency.max(1)));
+        let local_upload_gate = Arc::new(Semaphore::new(config.io_concurrency.max(1)));
         let backends = StorageRegistry::new();
         let retired_storage = crate::config::RetiredStorage::load(&config.config_path)
             .await
@@ -138,6 +140,7 @@ impl AppState {
             match prepare_storage_backend_before(
                 &config,
                 &local_io_gate,
+                &local_upload_gate,
                 max_upload_bytes,
                 &instance.id,
                 &instance.backend,
@@ -202,6 +205,7 @@ impl AppState {
             config_updates: Arc::new(Mutex::new(())),
             storage_updates: Arc::new(Mutex::new(())),
             local_io_gate,
+            local_upload_gate,
         })
     }
 
@@ -350,6 +354,7 @@ impl AppState {
                 prepare_storage_backend(
                     &self.config,
                     &self.local_io_gate,
+                    &self.local_upload_gate,
                     next.max_upload_bytes,
                     &storage_id,
                     &backend_config,
@@ -643,6 +648,7 @@ impl AppState {
                 prepare_storage_backend(
                     &self.config,
                     &self.local_io_gate,
+                    &self.local_upload_gate,
                     next.max_upload_bytes,
                     &pending.id,
                     &pending.backend,
@@ -694,6 +700,7 @@ impl AppState {
                 prepare_storage_backend(
                     &self.config,
                     &self.local_io_gate,
+                    &self.local_upload_gate,
                     next.max_upload_bytes,
                     storage_id,
                     &backend_config,
@@ -841,6 +848,7 @@ impl AppState {
 async fn prepare_storage_backend(
     config: &Config,
     local_io_gate: &Arc<Semaphore>,
+    local_upload_gate: &Arc<Semaphore>,
     max_upload_bytes: u64,
     storage_id: &str,
     backend: &StorageBackendConfig,
@@ -848,6 +856,7 @@ async fn prepare_storage_backend(
     prepare_storage_backend_before(
         config,
         local_io_gate,
+        local_upload_gate,
         max_upload_bytes,
         storage_id,
         backend,
@@ -859,6 +868,7 @@ async fn prepare_storage_backend(
 async fn prepare_storage_backend_before(
     config: &Config,
     local_io_gate: &Arc<Semaphore>,
+    local_upload_gate: &Arc<Semaphore>,
     max_upload_bytes: u64,
     storage_id: &str,
     backend: &StorageBackendConfig,
@@ -891,6 +901,7 @@ async fn prepare_storage_backend_before(
     let prepared = Box::pin(prepare_storage_backend_inner(
         config,
         local_io_gate,
+        local_upload_gate,
         max_upload_bytes,
         storage_id,
         backend,
@@ -908,6 +919,7 @@ async fn prepare_storage_backend_before(
 async fn prepare_storage_backend_inner(
     config: &Config,
     local_io_gate: &Arc<Semaphore>,
+    local_upload_gate: &Arc<Semaphore>,
     max_upload_bytes: u64,
     storage_id: &str,
     backend: &StorageBackendConfig,
@@ -927,6 +939,7 @@ async fn prepare_storage_backend_inner(
                     mount.path.clone(),
                     max_upload_bytes,
                     local_io_gate.clone(),
+                    local_upload_gate.clone(),
                     config.max_list_entries,
                     config.disk_reserve_bytes,
                 )
@@ -936,6 +949,7 @@ async fn prepare_storage_backend_inner(
                     mount.path.clone(),
                     max_upload_bytes,
                     local_io_gate.clone(),
+                    local_upload_gate.clone(),
                     config.max_list_entries,
                     config.disk_reserve_bytes,
                 )
@@ -984,6 +998,7 @@ mod tests {
         let config = ConfigFile::with_test_storage();
         let result = super::prepare_storage_backend_before(
             &runtime,
+            &std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             &std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             runtime.max_upload_bytes,
             "primary",

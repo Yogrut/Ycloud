@@ -23,9 +23,16 @@ async fn close_storage(storage: StorageService) {
 async fn cancellation_waiting_for_admission_creates_no_upload_or_reservation() {
     let directory = TestDirectory::new("upload-admission");
     let io = Arc::new(Semaphore::new(1));
-    let storage = StorageService::new_with_io_gate(directory.path().into(), 16, io.clone(), 100, 0)
-        .await
-        .unwrap();
+    let storage = StorageService::new_with_io_gate(
+        directory.path().into(),
+        16,
+        io.clone(),
+        io.clone(),
+        100,
+        0,
+    )
+    .await
+    .unwrap();
     let held = io.clone().acquire_owned().await.unwrap();
     let waiting_storage = storage.clone();
     let owners = Arc::strong_count(&io);
@@ -56,10 +63,16 @@ async fn cancelled_open_waiter_keeps_budgets_until_the_file_has_an_owner() {
     for created_before_wait in [false, true] {
         let directory = TestDirectory::new("upload-owned-open");
         let io = Arc::new(Semaphore::new(1));
-        let storage =
-            StorageService::new_with_io_gate(directory.path().into(), 16, io.clone(), 100, 0)
-                .await
-                .unwrap();
+        let storage = StorageService::new_with_io_gate(
+            directory.path().into(),
+            16,
+            io.clone(),
+            io.clone(),
+            100,
+            0,
+        )
+        .await
+        .unwrap();
         let (started, received) = oneshot::channel();
         let (release, blocked) = std::sync::mpsc::channel();
         let waiting_storage = storage.clone();
@@ -115,7 +128,7 @@ async fn ordinary_open_failure_releases_both_budgets() {
         })
         .await;
     assert!(result.is_err());
-    assert_eq!(storage.io_gate.available_permits(), 1);
+    assert_eq!(storage.upload_gate.available_permits(), 1);
     assert_eq!(*storage.reserved_upload_bytes.lock().unwrap(), 0);
     assert_eq!(
         std::fs::read_dir(&storage.transactions.uploads)
@@ -185,7 +198,7 @@ async fn interrupted_buffered_upload_cleans_only_staging_and_releases_reservatio
     assert_eq!(writer.buffer.as_ref(), b"unfinished");
     assert!(*storage.reserved_upload_bytes.lock().unwrap() >= writer.buffer.len() as u64);
     drop(writer);
-    wait_until(|| !temporary.exists() && storage.io_gate.available_permits() == 1).await;
+    wait_until(|| !temporary.exists() && storage.upload_gate.available_permits() == 1).await;
     assert_eq!(*storage.reserved_upload_bytes.lock().unwrap(), 0);
     assert_eq!(
         std::fs::read(directory.path().join("file.bin")).unwrap(),
@@ -310,7 +323,7 @@ async fn cancelling_commit_waiter_keeps_upload_until_publication_finishes() {
         0
     );
     drop(mutation);
-    wait_until(|| storage.io_gate.available_permits() == 1).await;
+    wait_until(|| storage.upload_gate.available_permits() == 1).await;
     assert!(!temporary.exists());
     assert_eq!(
         std::fs::read(directory.path().join("notes.txt")).unwrap(),
@@ -379,4 +392,43 @@ async fn journal_io_failure_retains_upload_for_restart_recovery() {
         b"original"
     );
     close_storage(recovered).await;
+}
+
+#[tokio::test]
+async fn upload_gate_permit_is_returned_after_early_failure_and_drop() {
+    let directory = TestDirectory::new("upload-gate-abandon");
+    let storage = StorageService::new(directory.path().into(), 16, 1, 100, 0)
+        .await
+        .unwrap();
+    assert_eq!(storage.upload_gate.available_permits(), 1);
+
+    let failed = storage
+        .begin_atomic_write_internal("failed.bin", Some(8), |_| {
+            Err(std::io::Error::other("injected upload open failure"))
+        })
+        .await;
+    assert!(failed.is_err());
+    assert_eq!(storage.upload_gate.available_permits(), 1);
+    println!(
+        "UPLOAD_GATE_AFTER_EARLY_OPEN_FAILURE available_permits={}",
+        storage.upload_gate.available_permits()
+    );
+
+    let writer = storage
+        .begin_atomic_write("dropped-uncommitted.bin")
+        .await
+        .unwrap();
+    assert_eq!(storage.upload_gate.available_permits(), 0);
+    println!(
+        "UPLOAD_GATE_AFTER_BEGIN available_permits={}",
+        storage.upload_gate.available_permits()
+    );
+    drop(writer);
+    wait_until(|| storage.upload_gate.available_permits() == 1).await;
+    println!(
+        "UPLOAD_GATE_AFTER_UNCOMMITTED_DROP available_permits={}",
+        storage.upload_gate.available_permits()
+    );
+    assert_eq!(storage.upload_gate.available_permits(), 1);
+    close_storage(storage).await;
 }

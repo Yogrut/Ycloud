@@ -60,6 +60,7 @@ pub(crate) struct LocalDirectoryEntry {
 pub struct StorageService {
     root: Arc<PathBuf>,
     io_gate: Arc<Semaphore>,
+    upload_gate: Arc<Semaphore>,
     stream_gate: Arc<Semaphore>,
     max_upload_bytes: Arc<AtomicU64>,
     max_list_entries: usize,
@@ -138,10 +139,13 @@ impl StorageService {
         max_list_entries: usize,
         disk_reserve_bytes: u64,
     ) -> AppResult<Self> {
+        let io_gate = Arc::new(Semaphore::new(io_concurrency.max(1)));
+        let upload_gate = Arc::new(Semaphore::new(io_concurrency.max(1)));
         Self::initialize(
             root,
             max_upload_bytes,
-            Arc::new(Semaphore::new(io_concurrency.max(1))),
+            io_gate,
+            upload_gate,
             max_list_entries,
             disk_reserve_bytes,
             true,
@@ -153,6 +157,7 @@ impl StorageService {
         root: PathBuf,
         max_upload_bytes: u64,
         io_gate: Arc<Semaphore>,
+        upload_gate: Arc<Semaphore>,
         max_list_entries: usize,
         disk_reserve_bytes: u64,
     ) -> AppResult<Self> {
@@ -160,6 +165,7 @@ impl StorageService {
             root,
             max_upload_bytes,
             io_gate,
+            upload_gate,
             max_list_entries,
             disk_reserve_bytes,
             false,
@@ -171,6 +177,7 @@ impl StorageService {
         root: PathBuf,
         max_upload_bytes: u64,
         io_gate: Arc<Semaphore>,
+        upload_gate: Arc<Semaphore>,
         max_list_entries: usize,
         disk_reserve_bytes: u64,
     ) -> AppResult<Self> {
@@ -178,6 +185,7 @@ impl StorageService {
             root,
             max_upload_bytes,
             io_gate,
+            upload_gate,
             max_list_entries,
             disk_reserve_bytes,
             true,
@@ -189,6 +197,7 @@ impl StorageService {
         root: PathBuf,
         max_upload_bytes: u64,
         io_gate: Arc<Semaphore>,
+        upload_gate: Arc<Semaphore>,
         max_list_entries: usize,
         disk_reserve_bytes: u64,
         create_root: bool,
@@ -226,6 +235,7 @@ impl StorageService {
             root: Arc::new(root),
             stream_gate: Arc::new(Semaphore::new(io_gate.available_permits().max(1))),
             io_gate,
+            upload_gate,
             max_upload_bytes: Arc::new(AtomicU64::new(max_upload_bytes)),
             max_list_entries: max_list_entries.max(1),
             disk_reserve_bytes,
@@ -787,6 +797,7 @@ mod tests {
             root.clone(),
             16,
             std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
+            std::sync::Arc::new(tokio::sync::Semaphore::new(2)),
             100,
             0,
         )
@@ -961,5 +972,206 @@ mod tests {
             .unwrap()
             .is_dir());
         tokio::fs::remove_dir_all(root).await.unwrap();
+    }
+    async fn phase3_exercise_metadata_with_saturated_upload_gate(
+        storage: &StorageService,
+        label: &str,
+    ) {
+        use std::time::Duration;
+
+        let root = storage.root();
+        std::fs::create_dir(root.join("move-src")).unwrap();
+        std::fs::write(root.join("move-src").join("inside.txt"), b"move").unwrap();
+        std::fs::write(root.join("remove-me.txt"), b"remove").unwrap();
+        let mkdir_path = storage.resolve_for_write("newdir").await.unwrap();
+        let move_source = storage.resolve_existing("move-src").await.unwrap();
+        let move_destination = storage.resolve_for_write("move-dst").await.unwrap();
+        let remove_path = storage.resolve_existing("remove-me.txt").await.unwrap();
+
+        let started = std::time::Instant::now();
+        let created = tokio::time::timeout(
+            Duration::from_secs(1),
+            storage.create_directory(&mkdir_path),
+        )
+        .await;
+        println!(
+            "{label}_CREATE_DIRECTORY within_1s={} elapsed_ms={:.3} outcome={}",
+            created.is_ok(),
+            started.elapsed().as_secs_f64() * 1000.0,
+            match &created {
+                Ok(Ok(())) => "ok".to_string(),
+                Ok(Err(error)) => return_string(error),
+                Err(_) => "timeout".to_string(),
+            },
+        );
+        assert!(
+            matches!(&created, Ok(Ok(()))),
+            "{label} create_directory must complete while upload_gate is full"
+        );
+
+        let started = std::time::Instant::now();
+        let moved = tokio::time::timeout(
+            Duration::from_secs(1),
+            storage.move_path(&move_source, &move_destination),
+        )
+        .await;
+        println!(
+            "{label}_MOVE_PATH within_1s={} elapsed_ms={:.3} outcome={}",
+            moved.is_ok(),
+            started.elapsed().as_secs_f64() * 1000.0,
+            match &moved {
+                Ok(Ok(())) => "ok".to_string(),
+                Ok(Err(error)) => return_string(error),
+                Err(_) => "timeout".to_string(),
+            },
+        );
+        assert!(
+            matches!(&moved, Ok(Ok(()))),
+            "{label} move_path must complete while upload_gate is full"
+        );
+
+        let started = std::time::Instant::now();
+        let removed =
+            tokio::time::timeout(Duration::from_secs(1), storage.remove(&remove_path)).await;
+        println!(
+            "{label}_REMOVE within_1s={} elapsed_ms={:.3} outcome={}",
+            removed.is_ok(),
+            started.elapsed().as_secs_f64() * 1000.0,
+            match &removed {
+                Ok(Ok(bytes)) => format!("ok bytes={bytes}"),
+                Ok(Err(error)) => return_string(error),
+                Err(_) => "timeout".to_string(),
+            },
+        );
+        assert!(
+            matches!(&removed, Ok(Ok(_))),
+            "{label} remove must complete while upload_gate is full"
+        );
+    }
+
+    fn return_string(error: &crate::error::AppError) -> String {
+        format!("err:{error}")
+    }
+
+    #[tokio::test]
+    async fn upload_gate_separates_uncommitted_writers_from_metadata_io() {
+        use std::sync::Arc;
+        use std::time::Duration;
+        use tokio::sync::Semaphore;
+
+        let root_a = std::env::temp_dir().join(format!(
+            "ycloud-audit-upload-gate-a-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let root_b = std::env::temp_dir().join(format!(
+            "ycloud-audit-upload-gate-b-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let io_gate = Arc::new(Semaphore::new(2));
+        let upload_gate = Arc::new(Semaphore::new(2));
+        let a = StorageService::new_with_io_gate(
+            root_a.clone(),
+            1024 * 1024,
+            io_gate.clone(),
+            upload_gate.clone(),
+            10000,
+            0,
+        )
+        .await
+        .unwrap();
+        let b = StorageService::new_with_io_gate(
+            root_b.clone(),
+            1024 * 1024,
+            io_gate.clone(),
+            upload_gate.clone(),
+            10000,
+            0,
+        )
+        .await
+        .unwrap();
+        println!(
+            "UPLOAD_GATE_CAPACITY={} IO_GATE_CAPACITY={}",
+            upload_gate.available_permits(),
+            io_gate.available_permits()
+        );
+
+        let writer_a1 = a.begin_atomic_write("hold-1.bin").await.unwrap();
+        let writer_a2 = a.begin_atomic_write("hold-2.bin").await.unwrap();
+        println!(
+            "AFTER_TWO_UNCOMMITTED_A_WRITERS upload_gate_available_permits={} io_gate_available_permits={}",
+            upload_gate.available_permits(), io_gate.available_permits()
+        );
+        assert_eq!(upload_gate.available_permits(), 0);
+        assert_eq!(io_gate.available_permits(), 2);
+
+        phase3_exercise_metadata_with_saturated_upload_gate(&a, "A").await;
+        phase3_exercise_metadata_with_saturated_upload_gate(&b, "B").await;
+
+        let started = std::time::Instant::now();
+        let blocked_a = tokio::time::timeout(
+            Duration::from_secs(1),
+            a.begin_atomic_write("blocked-a.bin"),
+        )
+        .await;
+        println!(
+            "A_NEW_BEGIN_ATOMIC_WRITE within_1s={} elapsed_ms={:.3} outcome={}",
+            blocked_a.is_ok(),
+            started.elapsed().as_secs_f64() * 1000.0,
+            match &blocked_a {
+                Ok(Ok(_)) => "ok".to_string(),
+                Ok(Err(error)) => format!("err:{error}"),
+                Err(_) => "timeout".to_string(),
+            }
+        );
+        assert!(blocked_a.is_err());
+
+        let started = std::time::Instant::now();
+        let blocked_b = tokio::time::timeout(
+            Duration::from_secs(1),
+            b.begin_atomic_write("blocked-b.bin"),
+        )
+        .await;
+        println!(
+            "B_NEW_BEGIN_ATOMIC_WRITE within_1s={} elapsed_ms={:.3} outcome={}",
+            blocked_b.is_ok(),
+            started.elapsed().as_secs_f64() * 1000.0,
+            match &blocked_b {
+                Ok(Ok(_)) => "ok".to_string(),
+                Ok(Err(error)) => format!("err:{error}"),
+                Err(_) => "timeout".to_string(),
+            }
+        );
+        assert!(blocked_b.is_err());
+
+        drop(writer_a1);
+        drop(writer_a2);
+        let wait_started = std::time::Instant::now();
+        while upload_gate.available_permits() != 2
+            && wait_started.elapsed() < Duration::from_secs(2)
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        println!(
+            "AFTER_DROPPING_TWO_WRITERS upload_gate_available_permits={} wait_ms={:.3}",
+            upload_gate.available_permits(),
+            wait_started.elapsed().as_secs_f64() * 1000.0
+        );
+        assert_eq!(upload_gate.available_permits(), 2);
+        let after = tokio::time::timeout(
+            Duration::from_secs(1),
+            b.begin_atomic_write("after-release.bin"),
+        )
+        .await;
+        println!(
+            "B_NEW_BEGIN_ATOMIC_WRITE_AFTER_RELEASE ok={}",
+            after.is_ok()
+        );
+        assert!(after.is_ok());
+        drop(after);
+
+        drop(a);
+        drop(b);
+        let _ = std::fs::remove_dir_all(&root_a);
+        let _ = std::fs::remove_dir_all(&root_b);
     }
 }

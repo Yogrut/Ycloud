@@ -85,7 +85,7 @@ async fn create_only_publication_preserves_a_late_empty_file_and_releases_quota(
     assert_eq!(fs::read(root.join("file.txt")).await.unwrap(), b"");
     assert_eq!(capacity.status().used, 0);
     assert_eq!(capacity.status().reserved, 0);
-    wait_until(|| storage.io_gate.available_permits() == 1).await;
+    wait_until(|| storage.upload_gate.available_permits() == 1).await;
     close(storage).await;
 }
 
@@ -113,7 +113,7 @@ async fn cancelled_waiter_keeps_publication_budgets_and_persists_quota() {
     )
     .await
     .is_err());
-    assert_eq!(storage.io_gate.available_permits(), 0);
+    assert_eq!(storage.upload_gate.available_permits(), 0);
     assert_eq!(capacity.status().reserved, 4);
     assert_eq!(capacity.status().used, 0);
     // Commit has flushed the four buffered bytes before waiting for mutation
@@ -121,7 +121,7 @@ async fn cancelled_waiter_keeps_publication_budgets_and_persists_quota() {
     assert_eq!(*storage.reserved_upload_bytes.lock().unwrap(), physical - 4);
     assert!(!root.join("notes.txt").exists());
     drop(mutation);
-    wait_until(|| storage.io_gate.available_permits() == 1).await;
+    wait_until(|| storage.upload_gate.available_permits() == 1).await;
     assert_eq!(fs::read(root.join("notes.txt")).await.unwrap(), b"note");
     assert_eq!(capacity.status().used, 4);
     assert_eq!(capacity.status().reserved, 0);

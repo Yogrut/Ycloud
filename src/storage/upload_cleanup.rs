@@ -279,8 +279,8 @@ async fn run<F, Fut>(
             };
             let mut job = pending.swap_remove(index);
             if job.upload.release_io_if_finished() {
-                // Other abandoned uploads may own every remaining I/O permit.
-                // Do not block receiving/releasing them while waiting for one.
+                // Other work may own every remaining I/O permit. Do not block
+                // receiving/releasing abandoned uploads while waiting for one.
                 let result = match io.try_acquire() {
                     Ok(_permit) => Some(remove(job.upload.path.clone(), job.upload.kind).await),
                     Err(tokio::sync::TryAcquireError::NoPermits) => None,

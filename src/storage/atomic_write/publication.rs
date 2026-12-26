@@ -31,7 +31,7 @@ impl AtomicFileWriter {
         reservation: Option<CapacityReservation>,
         create_only: bool,
     ) -> AppResult<AtomicWriteResult> {
-        // The writer already owns an I/O permit and a bounded staging ticket.
+        // The writer already owns an upload permit and a bounded staging ticket.
         // One task takes both, plus quota, without an intervening await.
         let mut accounting = PublicationAccounting::new(reservation, self.bytes_written);
         accounting.create_only = create_only;

@@ -48,6 +48,8 @@ impl Config {
             max_archive_bytes,
             max_archive_entries,
         )?;
+        // IO_CONCURRENCY independently caps local concurrent uploads and local
+        // metadata/copy operations; each type is counted separately and shared at AppState level.
         let io_concurrency = env_parse("IO_CONCURRENCY", 4_usize)?;
         let max_list_entries = env_parse("MAX_LIST_ENTRIES", 10_000_usize)?;
         let request_timeout_secs = env_parse("REQUEST_TIMEOUT_SECS", 300_u64)?;

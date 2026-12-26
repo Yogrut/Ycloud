@@ -89,7 +89,7 @@ impl StorageService {
         // physical capacity. Cancellation here has no resource to abandon.
         let cleanup_ticket = self.upload_cleanup.reserve()?;
         let permit = self
-            .io_gate
+            .upload_gate
             .clone()
             .acquire_owned()
             .await

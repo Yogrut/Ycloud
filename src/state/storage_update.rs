@@ -111,6 +111,7 @@ impl AppState {
                 prepare_storage_backend(
                     &self.config,
                     &self.local_io_gate,
+                    &self.local_upload_gate,
                     next.max_upload_bytes,
                     storage_id,
                     &candidate.backend,

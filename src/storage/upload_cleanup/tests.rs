@@ -218,18 +218,20 @@ async fn busy_io_budget_does_not_block_handoff_of_another_upload() {
     let path = storage.transactions.upload_path(&TransactionId::new());
     tokio::fs::write(&path, b"discard").await.unwrap();
     let ticket = storage.upload_cleanup.reserve().unwrap();
+    let io_permit = storage.acquire_io().await.unwrap();
     let writer = storage.begin_atomic_write("notes.txt").await.unwrap();
-    assert_eq!(storage.io_gate.available_permits(), 0);
+    assert_eq!(storage.upload_gate.available_permits(), 0);
     ticket.abandon(path.clone(), None, None);
-    // The first job has been received, but the active writer owns the only
-    // I/O permit. Its subsequent handoff must still be consumed by the worker.
+    // The first job has been received, but this test holds the only I/O
+    // permit. Its subsequent handoff must still be consumed by the worker.
     wait_until(|| storage.upload_cleanup.sender.capacity() == MAX_OWNERS - 1).await;
     assert_eq!(storage.upload_cleanup_status().pending_uploads, 1);
     assert_eq!(storage.upload_cleanup_status().failed_attempts, 0);
     drop(writer);
+    drop(io_permit);
     wait_until(|| storage.upload_cleanup_status().pending_uploads == 0).await;
     assert!(!path.exists());
-    assert_eq!(storage.io_gate.available_permits(), 1);
+    assert_eq!(storage.upload_gate.available_permits(), 1);
     let paths = storage.transactions.clone();
     drop(storage);
     wait_until(|| Arc::strong_count(&paths) == 1).await;
@@ -272,12 +274,12 @@ fn pending_file_write_keeps_its_io_and_physical_reservation_until_finished() {
         drop(writer);
         tokio::time::sleep(Duration::from_millis(30)).await;
         assert_eq!(storage.upload_cleanup_status().pending_uploads, 1);
-        assert_eq!(storage.io_gate.available_permits(), 0);
+        assert_eq!(storage.upload_gate.available_permits(), 0);
         assert_eq!(*storage.reserved_upload_bytes.lock().unwrap(), 8);
         release.send(()).unwrap();
         blocker.await.unwrap();
         wait_until(|| storage.upload_cleanup_status().pending_uploads == 0).await;
-        assert_eq!(storage.io_gate.available_permits(), 1);
+        assert_eq!(storage.upload_gate.available_permits(), 1);
         assert_eq!(*storage.reserved_upload_bytes.lock().unwrap(), 0);
         assert!(!fixture.path().join("notes.txt").exists());
         let paths = storage.transactions.clone();
